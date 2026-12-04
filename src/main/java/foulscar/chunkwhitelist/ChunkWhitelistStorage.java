@@ -8,7 +8,6 @@ import net.minecraft.core.world.pos.ChunkPos;
 import net.minecraft.core.world.pos.ChunkPosc;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.WorldServer;
-import org.slf4j.Logger;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -16,35 +15,34 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
-import java.util.HashSet;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
+import java.util.WeakHashMap;
 
 public final class ChunkWhitelistStorage {
-	private static final Logger LOGGER = ChunkWhitelist.LOGGER;
 	static final int MAX_CHUNK_UPDATES_PER_COMMAND = 4096;
-	private static final ConcurrentMap<Path, Set<Long>> WHITELISTED_CHUNKS_BY_FILE = new ConcurrentHashMap<>();
-	private static final ConcurrentMap<Path, Map<String, Boolean>> DIMENSION_SETTINGS_BY_FILE =
-		new ConcurrentHashMap<>();
+	private static final long SPAWN_CHUNK = ChunkWhitelistData.packChunkPosition(0, 0);
+	/** Keyed weakly so a world's whitelist is released with the world, such as when a realm unloads. */
+	private static final Map<World, ChunkWhitelistData> WHITELIST_BY_WORLD =
+		Collections.synchronizedMap(new WeakHashMap<>());
 
 	private ChunkWhitelistStorage() {
 	}
 
 	public static boolean isChunkWhitelisted(World world, int chunkX, int chunkZ) {
-		return getWhitelistedChunks(world).contains(packChunkPosition(chunkX, chunkZ));
+		return getWhitelist(world).isWhitelisted(chunkX, chunkZ);
 	}
 
 	public static boolean isWhitelistEnabled(World world) {
-		return getDimensionSettings(world).getOrDefault(dimensionKey(world), true);
+		return getWhitelist(world).enabled();
 	}
 
 	public static boolean isChunkAllowed(World world, int chunkX, int chunkZ) {
-		return !isWhitelistEnabled(world) || isChunkWhitelisted(world, chunkX, chunkZ);
+		ChunkWhitelistData whitelist = getWhitelist(world);
+		return !whitelist.enabled() || whitelist.isWhitelisted(chunkX, chunkZ);
 	}
 
 	public static boolean isChunkAllowed(World world, ChunkPosc chunkPos) {
@@ -56,16 +54,12 @@ public final class ChunkWhitelistStorage {
 	}
 
 	public static synchronized boolean setWhitelistEnabled(World world, boolean enabled) throws IOException {
-		Path settingsFile = dimensionSettingsFileFor(world);
-		Map<String, Boolean> settings = getDimensionSettings(world);
-		if (isWhitelistEnabled(world) == enabled) {
+		ChunkWhitelistData current = getWhitelist(world);
+		if (current.enabled() == enabled) {
 			return false;
 		}
 
-		Map<String, Boolean> updatedSettings = new HashMap<>(settings);
-		updatedSettings.put(dimensionKey(world), enabled);
-		ChunkWhitelistIO.writeDimensionSettings(settingsFile, updatedSettings);
-		DIMENSION_SETTINGS_BY_FILE.put(settingsFile, Map.copyOf(updatedSettings));
+		save(world, current.withEnabled(enabled));
 		return true;
 	}
 
@@ -86,31 +80,15 @@ public final class ChunkWhitelistStorage {
 	}
 
 	public static synchronized void loadAllDimensionWhitelists(MinecraftServer server) {
-		WHITELISTED_CHUNKS_BY_FILE.clear();
-		DIMENSION_SETTINGS_BY_FILE.clear();
-		ChunkWhitelistIO.clearWorldFileCache();
+		WHITELIST_BY_WORLD.clear();
 		for (WorldServer world : server.dimensionWorlds.values()) {
-			try {
-				loadDimensionWhitelist(world);
-			} catch (IOException exception) {
-				Path whitelistFile = ChunkWhitelistIO.whitelistFileFor(world);
-				LOGGER.error("Unable to initialize chunk whitelist file {}", whitelistFile, exception);
-				throw new UncheckedIOException("Unable to initialize chunk whitelist file " + whitelistFile, exception);
-			}
+			getWhitelist(world);
 		}
 	}
 
-	private static void loadDimensionWhitelist(World world) throws IOException {
-		Path whitelistFile = ChunkWhitelistIO.whitelistFileFor(world);
-		Set<Long> whitelistedChunks = Files.exists(whitelistFile)
-			? ChunkWhitelistIO.readWhitelistedChunks(whitelistFile) : new HashSet<>();
-		if (whitelistedChunks.add(packChunkPosition(0, 0)) || !Files.exists(whitelistFile)) {
-			ChunkWhitelistIO.writeWhitelistedChunks(whitelistFile, whitelistedChunks);
-		}
-		WHITELISTED_CHUNKS_BY_FILE.put(whitelistFile, Set.copyOf(whitelistedChunks));
-		boolean whitelistEnabled = initializeWhitelistSetting(world);
-		LOGGER.info("Loaded {} whitelisted chunks for dimension {} from {} (whitelist {})",
-			whitelistedChunks.size(), world.dimension.id, whitelistFile, whitelistEnabled ? "enabled" : "disabled");
+	/** Writes the world's current whitelist as the default for its kind of dimension. Existing dimension files are unchanged. */
+	public static synchronized void saveDefaultWhitelist(World world) throws IOException {
+		ChunkWhitelistIO.writeWhitelist(ChunkWhitelistIO.defaultWhitelistFileFor(world.dimension.id), getWhitelist(world));
 	}
 
 	public static synchronized List<ChunkPos> addChunks(World world, Collection<ChunkPos> chunkPositions)
@@ -125,16 +103,11 @@ public final class ChunkWhitelistStorage {
 
 	private static List<ChunkPos> updateChunks(
 		World world, Collection<ChunkPos> chunkPositions, boolean addChunks) throws IOException {
-		Path whitelistFile = ChunkWhitelistIO.whitelistFileFor(world);
-		Set<Long> updatedChunks = new HashSet<>(getWhitelistedChunks(world));
-		Set<Long> changedChunks = new HashSet<>();
+		ChunkWhitelistData current = getWhitelist(world);
+		Set<Long> changedChunks = new TreeSet<>();
 		for (ChunkPos chunk : chunkPositions) {
-			long packedPosition = packChunkPosition(chunk.x(), chunk.z());
-			boolean changed = addChunks
-				? updatedChunks.add(packedPosition)
-				: updatedChunks.remove(packedPosition);
-			if (changed) {
-				changedChunks.add(packedPosition);
+			if (current.isWhitelisted(chunk.x(), chunk.z()) != addChunks) {
+				changedChunks.add(ChunkWhitelistData.packChunkPosition(chunk.x(), chunk.z()));
 			}
 		}
 		if (changedChunks.isEmpty()) {
@@ -145,81 +118,104 @@ public final class ChunkWhitelistStorage {
 				"A whitelist command cannot change more than " + MAX_CHUNK_UPDATES_PER_COMMAND + " chunks.");
 		}
 
-		ChunkWhitelistIO.writeWhitelistedChunks(whitelistFile, updatedChunks);
-		WHITELISTED_CHUNKS_BY_FILE.put(whitelistFile, Set.copyOf(updatedChunks));
-		List<ChunkPos> changedPositions = new ArrayList<>(changedChunks.size());
-		for (long packedPosition : changedChunks) {
-			changedPositions.add(new ChunkPos(unpackChunkX(packedPosition), unpackChunkZ(packedPosition)));
+		long[] packedChanges = changedChunks.stream().mapToLong(Long::longValue).toArray();
+		save(world, current.withChunks(packedChanges, addChunks));
+
+		List<ChunkPos> changedPositions = new ArrayList<>(packedChanges.length);
+		for (long packedPosition : packedChanges) {
+			changedPositions.add(new ChunkPos(
+				ChunkWhitelistData.unpackChunkX(packedPosition), ChunkWhitelistData.unpackChunkZ(packedPosition)));
 		}
 		return List.copyOf(changedPositions);
 	}
 
 	public static List<Integer> getWhitelistedChunkXCoordinates(World world) {
 		Set<Integer> chunkXs = new TreeSet<>();
-		for (long packedChunkPosition : getWhitelistedChunks(world)) {
-			chunkXs.add(unpackChunkX(packedChunkPosition));
+		for (long packedChunkPosition : getWhitelist(world).packedChunks()) {
+			chunkXs.add(ChunkWhitelistData.unpackChunkX(packedChunkPosition));
 		}
 		return List.copyOf(chunkXs);
 	}
 
 	public static List<Integer> getWhitelistedChunkZCoordinates(World world, int chunkX) {
 		Set<Integer> chunkZs = new TreeSet<>();
-		for (long packedChunkPosition : getWhitelistedChunks(world)) {
-			if (unpackChunkX(packedChunkPosition) == chunkX) {
-				chunkZs.add(unpackChunkZ(packedChunkPosition));
+		for (long packedChunkPosition : getWhitelist(world).packedChunks()) {
+			if (ChunkWhitelistData.unpackChunkX(packedChunkPosition) == chunkX) {
+				chunkZs.add(ChunkWhitelistData.unpackChunkZ(packedChunkPosition));
 			}
 		}
 		return List.copyOf(chunkZs);
 	}
 
-	private static Set<Long> getWhitelistedChunks(World world) {
+	/** Writes the whitelist to the dimension's folder, or keeps it in memory when the dimension has no folder. */
+	private static void save(World world, ChunkWhitelistData whitelist) throws IOException {
 		Path whitelistFile = ChunkWhitelistIO.whitelistFileFor(world);
-		return WHITELISTED_CHUNKS_BY_FILE.computeIfAbsent(whitelistFile, path -> {
-			if (Files.exists(path)) {
-				return Set.copyOf(ChunkWhitelistIO.readWhitelistedChunks(path));
-			}
-			return Set.of(packChunkPosition(0, 0));
-		});
-	}
-
-	private static String dimensionKey(World world) {
-		return Integer.toString(world.dimension.id);
-	}
-
-	private static Path dimensionSettingsFileFor(World world) {
-		return ChunkWhitelistIO.whitelistFileFor(world).resolveSibling("dimensions.dat");
-	}
-
-	private static Map<String, Boolean> getDimensionSettings(World world) {
-		Path settingsFile = dimensionSettingsFileFor(world);
-		return DIMENSION_SETTINGS_BY_FILE.computeIfAbsent(settingsFile,
-			path -> Map.copyOf(ChunkWhitelistIO.readDimensionSettings(path)));
-	}
-
-	private static boolean initializeWhitelistSetting(World world) throws IOException {
-		Path settingsFile = dimensionSettingsFileFor(world);
-		Map<String, Boolean> settings = getDimensionSettings(world);
-		String key = dimensionKey(world);
-		if (settings.containsKey(key)) {
-			return settings.get(key);
+		if (whitelistFile != null) {
+			ChunkWhitelistIO.writeWhitelist(whitelistFile, whitelist);
 		}
-
-		Map<String, Boolean> updatedSettings = new HashMap<>(settings);
-		updatedSettings.put(key, true);
-		ChunkWhitelistIO.writeDimensionSettings(settingsFile, updatedSettings);
-		DIMENSION_SETTINGS_BY_FILE.put(settingsFile, Map.copyOf(updatedSettings));
-		return true;
+		WHITELIST_BY_WORLD.put(world, whitelist);
 	}
 
-	static long packChunkPosition(int chunkX, int chunkZ) {
-		return ((long) chunkX << 32) | (chunkZ & 0xFFFFFFFFL);
+	private static ChunkWhitelistData getWhitelist(World world) {
+		ChunkWhitelistData whitelist = WHITELIST_BY_WORLD.get(world);
+		if (whitelist != null) {
+			return whitelist;
+		}
+		synchronized (ChunkWhitelistStorage.class) {
+			whitelist = WHITELIST_BY_WORLD.get(world);
+			if (whitelist == null) {
+				try {
+					whitelist = loadDimensionWhitelist(world);
+				} catch (IOException exception) {
+					ChunkWhitelist.LOGGER.error("Unable to read chunk whitelist for dimension {}",
+						world.dimension.id, exception);
+					throw new UncheckedIOException(
+						"Unable to read chunk whitelist for dimension " + world.dimension.id, exception);
+				}
+				WHITELIST_BY_WORLD.put(world, whitelist);
+			}
+			return whitelist;
+		}
 	}
 
-	static int unpackChunkX(long packedChunkPosition) {
-		return (int) (packedChunkPosition >> 32);
-	}
-
-	static int unpackChunkZ(long packedChunkPosition) {
-		return (int) packedChunkPosition;
+	/**
+	 * Loads a world's whitelist. A dimension without its own file starts from legacy data, then from the whitelist of the
+	 * template it was created from, then from the default whitelist file if one exists. The starting data is written to the
+	 * dimension folder; otherwise nothing is written.
+	 */
+	private static ChunkWhitelistData loadDimensionWhitelist(World world) throws IOException {
+		Path whitelistFile = ChunkWhitelistIO.whitelistFileFor(world);
+		ChunkWhitelistData whitelist;
+		if (whitelistFile != null && Files.exists(whitelistFile)) {
+			whitelist = ChunkWhitelistIO.readWhitelist(whitelistFile);
+		} else {
+			ChunkWhitelistData initial = ChunkWhitelistIO.readLegacyWhitelist(world);
+			String source = "legacy chunk whitelist";
+			if (initial == null) {
+				Path templateFile = ChunkWhitelistIO.templateWhitelistFileFor(world);
+				if (templateFile != null && Files.isRegularFile(templateFile)) {
+					initial = ChunkWhitelistIO.readWhitelist(templateFile);
+					source = "template chunk whitelist " + templateFile;
+				}
+			}
+			if (initial == null) {
+				initial = ChunkWhitelistIO.readDefaultWhitelist(world);
+				source = "default chunk whitelist " + ChunkWhitelistIO.defaultWhitelistFileFor(world.dimension.id);
+			}
+			whitelist = initial != null ? initial : ChunkWhitelistData.empty(true);
+			if (initial != null && whitelistFile != null) {
+				ChunkWhitelistIO.writeWhitelist(whitelistFile, initial);
+				ChunkWhitelist.LOGGER.info("Created chunk whitelist for dimension {} at {} from {}",
+					world.dimension.id, whitelistFile, source);
+			}
+		}
+		if (!whitelist.isWhitelisted(0, 0)) {
+			whitelist = whitelist.withChunks(new long[] {SPAWN_CHUNK}, true);
+		}
+		ChunkWhitelist.LOGGER.info("Loaded {} whitelisted chunks for dimension {} from {} (whitelist {})",
+			whitelist.packedChunks().length, world.dimension.id,
+			whitelistFile == null ? "memory only" : whitelistFile,
+			whitelist.enabled() ? "enabled" : "disabled");
+		return whitelist;
 	}
 }

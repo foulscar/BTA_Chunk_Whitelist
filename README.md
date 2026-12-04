@@ -21,14 +21,19 @@ Chunk Whitelist is a server-side BTA mod that restricts chunk generation, loadin
 | `/chunk whitelist <dimensionId> disable` | Disable the whitelist for the specified dimension. |
 | `/chunk whitelist <dimensionId> status` | Report the whitelist setting for the specified dimension. |
 | `/chunk whitelist <dimensionId> list` | List subscribed whitelisted chunks in the specified dimension. |
+| `/chunk whitelist default` | Show the default whitelist files and whether they are set. |
+| `/chunk whitelist default save <dimensionId>` | Save the specified loaded dimension's whitelist as the default for its kind of dimension. Operator only. |
+| `/chunk whitelist default clear <dimensionId>` | Delete the default whitelist file for the specified dimension's kind. Operator only. |
 | `/chunk tp <chunkX> <chunkZ>` | Teleport to a chunk. |
 
 ## Data
 
-At server startup, a CSV whitelist file is created for every dimension inside the save folder. Dimension whitelist settings are stored in `data/chunkwhitelist/dimensions.dat`.
+At server startup, a whitelist file is created for every dimension inside the save folder. Each file holds that dimension's enabled flag and its whitelisted chunks as a compressed bitmap of 32×32-chunk regions.
 
-- Whitelists: `data/chunkwhitelist/<dimensionId>.csv`
-- Dimension settings: `data/chunkwhitelist/dimensions.dat`
+- Whitelists: `chunkwhitelist.dat` in each dimension's folder.
+- Default whitelists (optional): `config/chunkwhitelist/default.dat` applies to a dimension that has no whitelist file yet. With Realms! Core, `config/chunkwhitelist/personal.dat` applies instead to personal realm dimensions. A dimension created from a realm template starts from the template's `chunkwhitelist.dat` before the default. Existing dimension whitelists are never changed by a default file.
+
+Worlds from earlier versions are migrated on first load from `data/chunkwhitelist/<dimensionId>.csv` and `data/chunkwhitelist/dimensions.dat`. The old files are left in place and are no longer read after migration.
 
 ## Features
 

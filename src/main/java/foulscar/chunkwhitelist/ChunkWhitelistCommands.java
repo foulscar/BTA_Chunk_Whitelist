@@ -19,6 +19,9 @@ import net.minecraft.server.player.PlayerManager;
 import net.minecraft.server.world.WorldServer;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -36,7 +39,8 @@ public final class ChunkWhitelistCommands {
 				.then(createTeleportCommand().requires(CommandSource::hasAdmin))
 				.then(ArgumentBuilderLiteral.<CommandSource>literal("whitelist")
 					.executes(ChunkWhitelistCommands::showUsage)
-					.then(createDimensionIdArgument()
+					.then(createDefaultCommand())
+					.then(createDimensionArgument()
 						.executes(ChunkWhitelistCommands::showWhitelistStatus)
 						.then(createWhitelistEditCommand("add", WhitelistEditAction.ADD))
 						.then(createWhitelistEditCommand("remove", WhitelistEditAction.REMOVE))
@@ -91,17 +95,33 @@ public final class ChunkWhitelistCommands {
 			.executes(context -> setWhitelistEnabled(context, enabled));
 	}
 
-	private static ArgumentBuilderRequired<CommandSource, Integer> createDimensionIdArgument() {
-		return ArgumentBuilderRequired.<CommandSource, Integer>argument("dimensionId", ArgumentTypeInteger.integer())
+	private static ArgumentBuilderLiteral<CommandSource> createDefaultCommand() {
+		return ArgumentBuilderLiteral.<CommandSource>literal("default")
+			.executes(ChunkWhitelistCommands::showDefaultStatus)
+			.then(ArgumentBuilderLiteral.<CommandSource>literal("status")
+				.executes(ChunkWhitelistCommands::showDefaultStatus))
+			.then(ArgumentBuilderLiteral.<CommandSource>literal("save")
+				.requires(CommandSource::hasAdmin)
+				.then(createDimensionArgument().executes(ChunkWhitelistCommands::saveDefaultWhitelist)))
+			.then(ArgumentBuilderLiteral.<CommandSource>literal("clear")
+				.requires(CommandSource::hasAdmin)
+				.then(createDimensionArgument().executes(ChunkWhitelistCommands::clearDefaultWhitelist)));
+	}
+
+	private static ArgumentBuilderRequired<CommandSource, Integer> createDimensionArgument() {
+		return ArgumentBuilderRequired.<CommandSource, Integer>argument("dimension", DimensionArgument.dimension())
 			.suggests(ChunkWhitelistCommandSuggestions::suggestDimensionIds);
 	}
 
 	private static int showUsage(CommandContext<CommandSource> context) {
+		String dimension = ChunkWhitelistRealms.isInstalled() ? "<realm:dimension>" : "<dimensionId>";
 		context.getSource().sendMessage("Usage: /chunk tp <chunkX> <chunkZ>");
-		context.getSource().sendMessage("Usage: /chunk whitelist <dimensionId> add|remove single <x> <z>");
-		context.getSource().sendMessage("       /chunk whitelist <dimensionId> add|remove rect <x1> <z1> <x2> <z2>");
-		context.getSource().sendMessage("       /chunk whitelist <dimensionId> add|remove radius <number>");
-		context.getSource().sendMessage("       /chunk whitelist <dimensionId> enable|disable|status|list");
+		context.getSource().sendMessage("Usage: /chunk whitelist " + dimension + " add|remove single <x> <z>");
+		context.getSource().sendMessage("       /chunk whitelist " + dimension + " add|remove rect <x1> <z1> <x2> <z2>");
+		context.getSource().sendMessage("       /chunk whitelist " + dimension + " add|remove radius <number>");
+		context.getSource().sendMessage("       /chunk whitelist " + dimension + " enable|disable|status|list");
+		context.getSource().sendMessage("Usage: /chunk whitelist default [status]");
+		context.getSource().sendMessage("       /chunk whitelist default save|clear " + dimension);
 		context.getSource().sendMessage(
 			"Radius edits are centered on your current chunk and require you to be in that dimension.");
 		return 1;
@@ -144,14 +164,14 @@ public final class ChunkWhitelistCommands {
 		}
 
 		PlayerServer player = source.player;
-		int dimensionId = context.getArgument("dimensionId", Integer.class);
+		int dimensionId = context.getArgument("dimension", Integer.class);
 		if (player.dimension != dimensionId) {
-			commandSource.sendMessage("You must be in dimension " + dimensionId + " to list its subscribed chunks.");
+			commandSource.sendMessage("You must be in dimension " + ChunkWhitelistRealms.describeDimension(dimensionId) + " to list its subscribed chunks.");
 			return 0;
 		}
 		WorldServer world = getLoadedDimension(source, dimensionId);
 		if (world == null) {
-			commandSource.sendMessage("Dimension " + dimensionId + " is not loaded.");
+			commandSource.sendMessage("Dimension " + ChunkWhitelistRealms.describeDimension(dimensionId) + " is not loaded.");
 			return 0;
 		}
 
@@ -180,7 +200,7 @@ public final class ChunkWhitelistCommands {
 			}
 		}
 		commandSource.sendMessage("Subscribed to " + subscribedWhitelistedChunks.size()
-			+ " whitelisted chunks in dimension " + player.dimension + ":");
+			+ " whitelisted chunks in dimension " + ChunkWhitelistRealms.describeDimension(player.dimension) + ":");
 
 		List<String> coordinates = new ArrayList<>(subscribedWhitelistedChunks.size());
 		for (ChunkCoordinate chunk : subscribedWhitelistedChunks) {
@@ -199,10 +219,10 @@ public final class ChunkWhitelistCommands {
 			commandSource.sendMessage("The chunk whitelist can only be changed on the server.");
 			return 0;
 		}
-		int dimensionId = context.getArgument("dimensionId", Integer.class);
+		int dimensionId = context.getArgument("dimension", Integer.class);
 		WorldServer world = source.server.dimensionWorlds.get(dimensionId);
 		if (world == null) {
-			commandSource.sendMessage("Dimension " + dimensionId + " is not loaded.");
+			commandSource.sendMessage("Dimension " + ChunkWhitelistRealms.describeDimension(dimensionId) + " is not loaded.");
 			return 0;
 		}
 
@@ -211,7 +231,7 @@ public final class ChunkWhitelistCommands {
 			changed = ChunkWhitelistStorage.setWhitelistEnabled(world, enabled);
 		} catch (IOException exception) {
 			ChunkWhitelist.LOGGER.error("Unable to save the chunk whitelist setting for dimension {}",
-				world.dimension.id, exception);
+				ChunkWhitelistRealms.describeDimension(world.dimension.id), exception);
 			commandSource.sendMessage("Could not save the chunk whitelist setting. Check the server log for details.");
 			return 0;
 		}
@@ -220,7 +240,7 @@ public final class ChunkWhitelistCommands {
 			ChunkWhitelistChunkRefresher.refreshLoadedChunksForWhitelistState(world, enabled);
 		}
 		commandSource.sendMessage("Chunk whitelist is " + (enabled ? "enabled" : "disabled")
-			+ " in dimension " + world.dimension.id + (changed ? "." : " (no change)."));
+			+ " in dimension " + ChunkWhitelistRealms.describeDimension(world.dimension.id) + (changed ? "." : " (no change)."));
 		return 1;
 	}
 
@@ -230,16 +250,16 @@ public final class ChunkWhitelistCommands {
 			commandSource.sendMessage("Could not read the chunk whitelist status on this source.");
 			return 0;
 		}
-		int dimensionId = context.getArgument("dimensionId", Integer.class);
+		int dimensionId = context.getArgument("dimension", Integer.class);
 		WorldServer world = source.server.dimensionWorlds.get(dimensionId);
 		if (world == null) {
-			commandSource.sendMessage("Dimension " + dimensionId + " is not loaded.");
+			commandSource.sendMessage("Dimension " + ChunkWhitelistRealms.describeDimension(dimensionId) + " is not loaded.");
 			return 0;
 		}
 
 		commandSource.sendMessage("Chunk whitelist is "
 			+ (ChunkWhitelistStorage.isWhitelistEnabled(world) ? "enabled" : "disabled")
-			+ " in dimension " + world.dimension.id + ".");
+			+ " in dimension " + ChunkWhitelistRealms.describeDimension(world.dimension.id) + ".");
 		return 1;
 	}
 
@@ -290,9 +310,9 @@ public final class ChunkWhitelistCommands {
 			return 0;
 		}
 
-		int dimensionId = context.getArgument("dimensionId", Integer.class);
+		int dimensionId = context.getArgument("dimension", Integer.class);
 		if (source.player.dimension != dimensionId) {
-			context.getSource().sendMessage("You must be in dimension " + dimensionId + " to use a radius edit.");
+			context.getSource().sendMessage("You must be in dimension " + ChunkWhitelistRealms.describeDimension(dimensionId) + " to use a radius edit.");
 			return 0;
 		}
 
@@ -318,10 +338,10 @@ public final class ChunkWhitelistCommands {
 			return 0;
 		}
 
-		int dimensionId = context.getArgument("dimensionId", Integer.class);
+		int dimensionId = context.getArgument("dimension", Integer.class);
 		WorldServer world = getLoadedDimension(source, dimensionId);
 		if (world == null) {
-			commandSource.sendMessage("Dimension " + dimensionId + " is not loaded.");
+			commandSource.sendMessage("Dimension " + ChunkWhitelistRealms.describeDimension(dimensionId) + " is not loaded.");
 			return 0;
 		}
 
@@ -335,7 +355,7 @@ public final class ChunkWhitelistCommands {
 			return 0;
 		} catch (IOException exception) {
 			ChunkWhitelist.LOGGER.error("Unable to save the chunk whitelist for dimension {}",
-				world.dimension.id, exception);
+				ChunkWhitelistRealms.describeDimension(world.dimension.id), exception);
 			commandSource.sendMessage("Could not save the chunk whitelist. Check the server log for details.");
 			return 0;
 		}
@@ -344,8 +364,78 @@ public final class ChunkWhitelistCommands {
 			ChunkWhitelistChunkRefresher.refreshChangedChunks(world, changedChunks);
 		}
 		commandSource.sendMessage((action == WhitelistEditAction.ADD ? "Added " : "Removed ") + changedChunks.size()
-			+ " chunks in dimension " + dimensionId + ".");
+			+ " chunks in dimension " + ChunkWhitelistRealms.describeDimension(dimensionId) + ".");
 		return 1;
+	}
+
+	private static int showDefaultStatus(CommandContext<CommandSource> context) {
+		CommandSource commandSource = context.getSource();
+		commandSource.sendMessage("Default whitelist for dimensions: "
+			+ describeDefaultFile(ChunkWhitelistIO.defaultWhitelistFile(false)));
+		if (ChunkWhitelistRealms.isInstalled()) {
+			commandSource.sendMessage("Default whitelist for personal realms: "
+				+ describeDefaultFile(ChunkWhitelistIO.defaultWhitelistFile(true)));
+		}
+		return 1;
+	}
+
+	private static String describeDefaultFile(Path file) {
+		if (!Files.isRegularFile(file)) {
+			return "not set (" + file + ")";
+		}
+		try {
+			ChunkWhitelistData whitelist = ChunkWhitelistIO.readWhitelist(file);
+			return (whitelist.enabled() ? "enabled" : "disabled") + ", " + whitelist.packedChunks().length
+				+ " chunks (" + file + ")";
+		} catch (IOException | RuntimeException exception) {
+			ChunkWhitelist.LOGGER.error("Unable to read default chunk whitelist {}", file, exception);
+			return "unreadable (" + file + ")";
+		}
+	}
+
+	private static int saveDefaultWhitelist(CommandContext<CommandSource> context) {
+		CommandSource commandSource = context.getSource();
+		if (!(commandSource instanceof ServerCommandSource source)) {
+			commandSource.sendMessage("The default chunk whitelist can only be saved on the server.");
+			return 0;
+		}
+
+		int dimensionId = context.getArgument("dimension", Integer.class);
+		WorldServer world = getLoadedDimension(source, dimensionId);
+		if (world == null) {
+			commandSource.sendMessage("Dimension " + ChunkWhitelistRealms.describeDimension(dimensionId) + " is not loaded.");
+			return 0;
+		}
+
+		Path file = ChunkWhitelistIO.defaultWhitelistFileFor(dimensionId);
+		try {
+			ChunkWhitelistStorage.saveDefaultWhitelist(world);
+		} catch (IOException | UncheckedIOException exception) {
+			ChunkWhitelist.LOGGER.error("Unable to save default chunk whitelist {}", file, exception);
+			commandSource.sendMessage("Could not save the default chunk whitelist. Check the server log for details.");
+			return 0;
+		}
+
+		commandSource.sendMessage("Saved the whitelist of dimension " + ChunkWhitelistRealms.describeDimension(dimensionId)
+			+ " as the default at " + file + ". Existing dimension whitelists are not changed.");
+		return 1;
+	}
+
+	private static int clearDefaultWhitelist(CommandContext<CommandSource> context) {
+		CommandSource commandSource = context.getSource();
+		int dimensionId = context.getArgument("dimension", Integer.class);
+		Path file = ChunkWhitelistIO.defaultWhitelistFileFor(dimensionId);
+		try {
+			boolean deleted = Files.deleteIfExists(file);
+			commandSource.sendMessage(deleted
+				? "Cleared the default chunk whitelist at " + file + "."
+				: "No default chunk whitelist exists at " + file + ".");
+			return 1;
+		} catch (IOException exception) {
+			ChunkWhitelist.LOGGER.error("Unable to delete default chunk whitelist {}", file, exception);
+			commandSource.sendMessage("Could not clear the default chunk whitelist. Check the server log for details.");
+			return 0;
+		}
 	}
 
 	private static WorldServer getLoadedDimension(ServerCommandSource source, int dimensionId) {

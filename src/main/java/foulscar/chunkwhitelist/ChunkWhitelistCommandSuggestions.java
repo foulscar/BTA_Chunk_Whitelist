@@ -18,9 +18,15 @@ final class ChunkWhitelistCommandSuggestions {
 	static CompletableFuture<Suggestions> suggestDimensionIds(
 		CommandContext<CommandSource> context, SuggestionsBuilder builder) {
 		if (context.getSource() instanceof ServerCommandSource source) {
-			source.server.dimensionWorlds.int2ObjectEntrySet().forEach(entry ->
-				builder.suggest(entry.getIntKey(),
-					new LiteralMessage(entry.getValue().dimension.getTranslatedName())));
+			source.server.dimensionWorlds.int2ObjectEntrySet().forEach(entry -> {
+				LiteralMessage message = new LiteralMessage(entry.getValue().dimension.getTranslatedName());
+				if (!ChunkWhitelistRealms.isInstalled()) {
+					builder.suggest(entry.getIntKey(), message);
+				} else {
+					ChunkWhitelistRealms.dimensionName(entry.getIntKey())
+						.ifPresent(name -> builder.suggest(name, message));
+				}
+			});
 		}
 		return builder.buildFuture();
 	}
