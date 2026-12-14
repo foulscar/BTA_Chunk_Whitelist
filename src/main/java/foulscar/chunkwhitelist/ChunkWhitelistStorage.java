@@ -1,10 +1,13 @@
 package foulscar.chunkwhitelist;
 
+import net.minecraft.core.block.Blocks;
 import net.minecraft.core.entity.Entity;
 import net.minecraft.core.entity.player.Player;
 import net.minecraft.core.player.gamemode.Gamemodes;
 import net.minecraft.core.world.World;
+import net.minecraft.core.world.biome.Biome;
 import net.minecraft.core.world.pos.ChunkPos;
+import net.minecraft.core.world.pos.TilePos;
 import net.minecraft.core.world.pos.ChunkPosc;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.WorldServer;
@@ -18,14 +21,19 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.WeakHashMap;
 
 public final class ChunkWhitelistStorage {
 	static final int MAX_CHUNK_UPDATES_PER_COMMAND = 4096;
+	public static final int MIN_RENDER_DISTANCE = ChunkWhitelistData.MIN_RENDER_DISTANCE;
+	public static final int MAX_RENDER_DISTANCE = ChunkWhitelistData.MAX_RENDER_DISTANCE;
+	public static final int DEFAULT_RENDER_DISTANCE = ChunkWhitelistData.DEFAULT_RENDER_DISTANCE;
+	private static final int SPAWN_CHUNK_RADIUS = 15;
+	private static final int PLAYER_REAL_CHUNK_RADIUS = 1;
 	private static final long SPAWN_CHUNK = ChunkWhitelistData.packChunkPosition(0, 0);
-	/** Keyed weakly so a world's whitelist is released with the world, such as when a realm unloads. */
 	private static final Map<World, ChunkWhitelistData> WHITELIST_BY_WORLD =
 		Collections.synchronizedMap(new WeakHashMap<>());
 
@@ -34,6 +42,22 @@ public final class ChunkWhitelistStorage {
 
 	public static boolean isChunkWhitelisted(World world, int chunkX, int chunkZ) {
 		return getWhitelist(world).isWhitelisted(chunkX, chunkZ);
+	}
+
+	public static int getFillerBlockId(World world) {
+		return getWhitelist(world).fillerBlockId();
+	}
+
+	public static String getFillerBiomeKey(World world) {
+		return getWhitelist(world).fillerBiomeKey();
+	}
+
+	public static Biome getFillerBiome(World world) {
+		return ChunkWhitelistBiomes.find(getWhitelist(world).fillerBiomeKey());
+	}
+
+	public static int getRenderDistance(World world) {
+		return getWhitelist(world).renderDistance();
 	}
 
 	public static boolean isWhitelistEnabled(World world) {
@@ -49,6 +73,46 @@ public final class ChunkWhitelistStorage {
 		return isChunkAllowed(world, chunkPos.x(), chunkPos.z());
 	}
 
+	public static boolean isSpawnChunk(World world, ChunkPosc chunkPos) {
+		return isSpawnChunk(world, chunkPos.x(), chunkPos.z());
+	}
+
+	public static boolean isSpawnChunk(World world, int chunkX, int chunkZ) {
+		TilePos spawn = world.getSpawnPoint();
+		int spawnChunkX = Math.floorDiv(spawn.x, 16);
+		int spawnChunkZ = Math.floorDiv(spawn.z, 16);
+		return Math.abs(chunkX - spawnChunkX) <= SPAWN_CHUNK_RADIUS
+			&& Math.abs(chunkZ - spawnChunkZ) <= SPAWN_CHUNK_RADIUS;
+	}
+
+	public static boolean isPlayerNearChunk(World world, int chunkX, int chunkZ) {
+		return isPlayerNearChunk(world, chunkX, chunkZ, null);
+	}
+
+	public static boolean isPlayerNearChunk(World world, int chunkX, int chunkZ, Player ignoredPlayer) {
+		for (Player player : world.players) {
+			if (player == ignoredPlayer) {
+				continue;
+			}
+			int playerChunkX = (int) Math.floor(player.x / 16.0);
+			int playerChunkZ = (int) Math.floor(player.z / 16.0);
+			if (Math.abs(chunkX - playerChunkX) <= PLAYER_REAL_CHUNK_RADIUS
+				&& Math.abs(chunkZ - playerChunkZ) <= PLAYER_REAL_CHUNK_RADIUS) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	public static boolean isRealChunkRequired(World world, ChunkPosc chunkPos) {
+		return isRealChunkRequired(world, chunkPos, null);
+	}
+
+	public static boolean isRealChunkRequired(World world, ChunkPosc chunkPos, Player ignoredPlayer) {
+		return isSpawnChunk(world, chunkPos)
+			|| isPlayerNearChunk(world, chunkPos.x(), chunkPos.z(), ignoredPlayer);
+	}
+
 	public static boolean isChunkAllowedAt(World world, double x, double z) {
 		return isChunkAllowed(world, (int) Math.floor(x / 16.0), (int) Math.floor(z / 16.0));
 	}
@@ -60,6 +124,40 @@ public final class ChunkWhitelistStorage {
 		}
 
 		save(world, current.withEnabled(enabled));
+		return true;
+	}
+
+	public static synchronized boolean setFillerBlockId(World world, int fillerBlockId) throws IOException {
+		if (fillerBlockId < 0 || Blocks.getBlock(fillerBlockId) == null) {
+			throw new IllegalArgumentException("The filler block must be a valid block.");
+		}
+		ChunkWhitelistData current = getWhitelist(world);
+		if (current.fillerBlockId() == fillerBlockId) {
+			return false;
+		}
+		save(world, current.withFillerBlockId(fillerBlockId));
+		return true;
+	}
+
+	public static synchronized boolean setFillerBiomeKey(World world, String fillerBiomeKey) throws IOException {
+		ChunkWhitelistData current = getWhitelist(world);
+		if (Objects.equals(current.fillerBiomeKey(), fillerBiomeKey)) {
+			return false;
+		}
+		save(world, current.withFillerBiomeKey(fillerBiomeKey));
+		return true;
+	}
+
+	public static synchronized boolean setRenderDistance(World world, int renderDistance) throws IOException {
+		if (renderDistance < MIN_RENDER_DISTANCE || renderDistance > MAX_RENDER_DISTANCE) {
+			throw new IllegalArgumentException("The render distance must be between "
+				+ MIN_RENDER_DISTANCE + " and " + MAX_RENDER_DISTANCE + " chunks.");
+		}
+		ChunkWhitelistData current = getWhitelist(world);
+		if (current.renderDistance() == renderDistance) {
+			return false;
+		}
+		save(world, current.withRenderDistance(renderDistance));
 		return true;
 	}
 
@@ -86,9 +184,8 @@ public final class ChunkWhitelistStorage {
 		}
 	}
 
-	/** Writes the world's current whitelist as the default for its kind of dimension. Existing dimension files are unchanged. */
-	public static synchronized void saveDefaultWhitelist(World world) throws IOException {
-		ChunkWhitelistIO.writeWhitelist(ChunkWhitelistIO.defaultWhitelistFileFor(world.dimension.id), getWhitelist(world));
+	public static synchronized void saveDefaultWhitelist(World world, boolean personal) throws IOException {
+		ChunkWhitelistIO.writeWhitelist(ChunkWhitelistIO.defaultWhitelistFile(personal), getWhitelist(world));
 	}
 
 	public static synchronized List<ChunkPos> addChunks(World world, Collection<ChunkPos> chunkPositions)
@@ -147,7 +244,6 @@ public final class ChunkWhitelistStorage {
 		return List.copyOf(chunkZs);
 	}
 
-	/** Writes the whitelist to the dimension's folder, or keeps it in memory when the dimension has no folder. */
 	private static void save(World world, ChunkWhitelistData whitelist) throws IOException {
 		Path whitelistFile = ChunkWhitelistIO.whitelistFileFor(world);
 		if (whitelistFile != null) {
@@ -178,11 +274,6 @@ public final class ChunkWhitelistStorage {
 		}
 	}
 
-	/**
-	 * Loads a world's whitelist. A dimension without its own file starts from legacy data, then from the whitelist of the
-	 * template it was created from, then from the default whitelist file if one exists. The starting data is written to the
-	 * dimension folder; otherwise nothing is written.
-	 */
 	private static ChunkWhitelistData loadDimensionWhitelist(World world) throws IOException {
 		Path whitelistFile = ChunkWhitelistIO.whitelistFileFor(world);
 		ChunkWhitelistData whitelist;
@@ -202,7 +293,7 @@ public final class ChunkWhitelistStorage {
 				initial = ChunkWhitelistIO.readDefaultWhitelist(world);
 				source = "default chunk whitelist " + ChunkWhitelistIO.defaultWhitelistFileFor(world.dimension.id);
 			}
-			whitelist = initial != null ? initial : ChunkWhitelistData.empty(true);
+			whitelist = initial != null ? initial : ChunkWhitelistData.empty(false);
 			if (initial != null && whitelistFile != null) {
 				ChunkWhitelistIO.writeWhitelist(whitelistFile, initial);
 				ChunkWhitelist.LOGGER.info("Created chunk whitelist for dimension {} at {} from {}",

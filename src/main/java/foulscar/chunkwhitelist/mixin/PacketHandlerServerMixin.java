@@ -119,8 +119,12 @@ public abstract class PacketHandlerServerMixin {
 	}
 
 	private void chunkwhitelist$sendBlockUpdate(int x, int y, int z) {
-		((PacketHandlerServer) (Object) this).sendPacket(
-			new PacketBlockUpdate(x, y, z, playerEntity.world));
+		PacketBlockUpdate packet = new PacketBlockUpdate(x, y, z, playerEntity.world);
+		if (!ChunkWhitelistStorage.isChunkAllowed(playerEntity.world, x >> 4, z >> 4)) {
+			packet.blockId = ChunkWhitelistStorage.getFillerBlockId(playerEntity.world);
+			packet.metadata = 0;
+		}
+		((PacketHandlerServer) (Object) this).sendPacket(packet);
 	}
 
 	private void chunkwhitelist$syncPlayerInventory() {

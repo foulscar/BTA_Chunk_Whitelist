@@ -7,10 +7,6 @@ import com.mojang.brigadier.arguments.ArgumentTypeInteger;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 
-/**
- * A dimension argument that parses to the runtime dimension ID. Without Realms! Core it is the numeric ID, as before.
- * With Realms! Core it is a {@code realm:dimension} name, so numeric IDs, which can be reused between runs, are rejected.
- */
 final class DimensionArgument implements ArgumentType<Integer> {
 	private static final ArgumentType<Integer> NUMBER = ArgumentTypeInteger.integer();
 

@@ -6,11 +6,6 @@ import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.util.Optional;
 
-/**
- * The only class that refers to Realms! Core. It is reached through reflection so Chunk Whitelist builds and runs
- * without Realms! Core. Callers must check {@link #isInstalled()} first, except {@link #describeDimension(int)},
- * which is safe to call either way.
- */
 final class ChunkWhitelistRealms {
 	private static final String MOD_ID = "realmscore";
 	private static final String REALMS_CLASS = "realms.core.Realms";
@@ -40,7 +35,6 @@ final class ChunkWhitelistRealms {
 		}
 	}
 
-	/** The folder for a realm dimension's whitelist: its saved data folder, or its temporary folder if it is not saved. */
 	@SuppressWarnings("unchecked")
 	static Optional<Path> dimensionDirectory(int runtimeDimensionId) {
 		try {
@@ -51,7 +45,6 @@ final class ChunkWhitelistRealms {
 		}
 	}
 
-	/** The folder of the template dimension a realm dimension was created from, if it has one. */
 	@SuppressWarnings("unchecked")
 	static Optional<Path> templateDirectory(int runtimeDimensionId) {
 		try {
@@ -62,15 +55,10 @@ final class ChunkWhitelistRealms {
 		}
 	}
 
-	/**
-	 * The {@code realm:dimension} name of a dimension when Realms! Core is installed, otherwise its numeric ID. Used in
-	 * messages and logs so people see the same name that commands accept.
-	 */
 	static String describeDimension(int runtimeDimensionId) {
 		return dimensionName(runtimeDimensionId).orElse(Integer.toString(runtimeDimensionId));
 	}
 
-	/** The {@code realm:dimension} name of a loaded dimension, or empty when Realms! Core is absent or does not know it. */
 	static Optional<String> dimensionName(int runtimeDimensionId) {
 		if (!isInstalled()) {
 			return Optional.empty();
@@ -83,7 +71,6 @@ final class ChunkWhitelistRealms {
 		}
 	}
 
-	/** The runtime ID of a {@code realm:dimension} name, or -1 if there is no such loaded dimension. */
 	static int dimensionIdOf(String name) {
 		try {
 			return (int) realmsMethod("getRuntimeDimensionId", String.class)

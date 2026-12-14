@@ -2,6 +2,7 @@ package foulscar.chunkwhitelist;
 
 import com.mojang.nbt.tags.CompoundTag;
 import com.mojang.nbt.tags.ListTag;
+import net.minecraft.core.block.Blocks;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -10,12 +11,10 @@ import java.util.Arrays;
 import java.util.Map;
 import java.util.TreeMap;
 
-/**
- * Immutable whitelist state for one dimension. Chunks are grouped into 32x32 chunk regions and each region with at
- * least one whitelisted chunk is stored as a 1024-bit bitmap (16 longs). Regions without chunks are not stored.
- * Updates build a new instance, so readers never see a partially changed whitelist.
- */
 final class ChunkWhitelistData {
+	static final int MIN_RENDER_DISTANCE = 3;
+	static final int MAX_RENDER_DISTANCE = 32;
+	static final int DEFAULT_RENDER_DISTANCE = 10;
 	private static final int REGION_SIZE = 32;
 	private static final int BITS_PER_REGION = REGION_SIZE * REGION_SIZE;
 	private static final int WORDS_PER_REGION = BITS_PER_REGION / 64;
@@ -23,20 +22,29 @@ final class ChunkWhitelistData {
 	private static final int FORMAT_VERSION = 1;
 
 	private final boolean enabled;
+	private final int fillerBlockId;
+	private final String fillerBiomeKey;
+	private final int renderDistance;
 	private final long[] regionKeys;
 	private final long[][] regionBits;
 
-	private ChunkWhitelistData(boolean enabled, long[] regionKeys, long[][] regionBits) {
+	private ChunkWhitelistData(boolean enabled, int fillerBlockId, String fillerBiomeKey,
+		int renderDistance, long[] regionKeys, long[][] regionBits) {
 		this.enabled = enabled;
+		this.fillerBlockId = fillerBlockId;
+		this.fillerBiomeKey = fillerBiomeKey;
+		this.renderDistance = renderDistance;
 		this.regionKeys = regionKeys;
 		this.regionBits = regionBits;
 	}
 
 	static ChunkWhitelistData empty(boolean enabled) {
-		return new ChunkWhitelistData(enabled, new long[0], new long[0][]);
+		return new ChunkWhitelistData(enabled, 0, null, DEFAULT_RENDER_DISTANCE,
+			new long[0], new long[0][]);
 	}
 
-	private static ChunkWhitelistData of(boolean enabled, Map<Long, long[]> regions) {
+	private static ChunkWhitelistData of(boolean enabled, int fillerBlockId, String fillerBiomeKey,
+		int renderDistance, Map<Long, long[]> regions) {
 		TreeMap<Long, long[]> sorted = new TreeMap<>(regions);
 		long[] keys = new long[sorted.size()];
 		long[][] bits = new long[sorted.size()][];
@@ -45,15 +53,43 @@ final class ChunkWhitelistData {
 			keys[index] = entry.getKey();
 			bits[index++] = entry.getValue();
 		}
-		return new ChunkWhitelistData(enabled, keys, bits);
+		return new ChunkWhitelistData(enabled, fillerBlockId, fillerBiomeKey, renderDistance, keys, bits);
 	}
 
 	boolean enabled() {
 		return enabled;
 	}
 
+	int fillerBlockId() {
+		return fillerBlockId;
+	}
+
+	String fillerBiomeKey() {
+		return fillerBiomeKey;
+	}
+
+	int renderDistance() {
+		return renderDistance;
+	}
+
+	ChunkWhitelistData withFillerBlockId(int fillerBlockId) {
+		return new ChunkWhitelistData(enabled, fillerBlockId, fillerBiomeKey, renderDistance,
+			regionKeys, regionBits);
+	}
+
+	ChunkWhitelistData withFillerBiomeKey(String fillerBiomeKey) {
+		return new ChunkWhitelistData(enabled, fillerBlockId, fillerBiomeKey, renderDistance,
+			regionKeys, regionBits);
+	}
+
+	ChunkWhitelistData withRenderDistance(int renderDistance) {
+		return new ChunkWhitelistData(enabled, fillerBlockId, fillerBiomeKey, renderDistance,
+			regionKeys, regionBits);
+	}
+
 	ChunkWhitelistData withEnabled(boolean enabled) {
-		return new ChunkWhitelistData(enabled, regionKeys, regionBits);
+		return new ChunkWhitelistData(enabled, fillerBlockId, fillerBiomeKey, renderDistance,
+			regionKeys, regionBits);
 	}
 
 	boolean isWhitelisted(int chunkX, int chunkZ) {
@@ -88,10 +124,9 @@ final class ChunkWhitelistData {
 				regions.put(key, bits);
 			}
 		}
-		return of(enabled, regions);
+		return of(enabled, fillerBlockId, fillerBiomeKey, renderDistance, regions);
 	}
 
-	/** Returns every whitelisted chunk as a packed position, in no particular order. */
 	long[] packedChunks() {
 		int count = 0;
 		for (long[] bits : regionBits) {
@@ -118,6 +153,11 @@ final class ChunkWhitelistData {
 		CompoundTag tag = new CompoundTag();
 		tag.putInt("version", FORMAT_VERSION);
 		tag.putBoolean("enabled", enabled);
+		tag.putInt("fillerBlock", fillerBlockId);
+		tag.putInt("renderDistance", renderDistance);
+		if (fillerBiomeKey != null) {
+			tag.putString("fillerBiome", fillerBiomeKey);
+		}
 		ListTag regions = new ListTag();
 		for (int region = 0; region < regionKeys.length; region++) {
 			CompoundTag entry = new CompoundTag();
@@ -140,6 +180,17 @@ final class ChunkWhitelistData {
 		}
 
 		boolean enabled = tag.getBoolean("enabled");
+		int fillerBlockId = tag.getIntegerOrDefault("fillerBlock", 0);
+		if (fillerBlockId < 0 || Blocks.getBlock(fillerBlockId) == null) {
+			throw new IOException("invalid filler block id " + fillerBlockId);
+		}
+		String fillerBiomeKey = tag.containsKey("fillerBiome") ? tag.getString("fillerBiome")
+			: tag.containsKey("biome") ? tag.getString("biome") : null;
+		if (fillerBiomeKey != null && fillerBiomeKey.isEmpty()) {
+			fillerBiomeKey = null;
+		}
+		int renderDistance = tag.getIntegerOrDefault("renderDistance", DEFAULT_RENDER_DISTANCE);
+		renderDistance = Math.max(MIN_RENDER_DISTANCE, Math.min(MAX_RENDER_DISTANCE, renderDistance));
 		ListTag list = tag.getList("regions");
 		Map<Long, long[]> regions = new TreeMap<>();
 		for (int i = 0; i < list.tagCount(); i++) {
@@ -157,7 +208,7 @@ final class ChunkWhitelistData {
 					+ entry.getInteger("z"));
 			}
 		}
-		return of(enabled, regions);
+		return of(enabled, fillerBlockId, fillerBiomeKey, renderDistance, regions);
 	}
 
 	private static byte[] toBytes(long[] words) {

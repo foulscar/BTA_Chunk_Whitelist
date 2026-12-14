@@ -33,35 +33,22 @@ final class ChunkWhitelistIO {
 	private ChunkWhitelistIO() {
 	}
 
-	/**
-	 * The whitelist file of a world's dimension, inside the dimension's own folder. Null if the dimension's chunks are
-	 * not written to disk, in which case its whitelist is kept in memory only.
-	 */
 	static Path whitelistFileFor(World world) {
 		Path directory = dimensionDirectory(world);
 		return directory == null ? null : directory.resolve(FILE_NAME);
 	}
 
-	/**
-	 * The optional default whitelist in the config folder, used for a dimension that has no whitelist yet. Personal
-	 * realm dimensions use the personal default when Realms! Core is installed.
-	 */
 	static Path defaultWhitelistFileFor(int dimensionId) {
 		boolean personal = ChunkWhitelistRealms.isInstalled() && ChunkWhitelistRealms.isPersonalDimension(dimensionId);
 		return defaultWhitelistFile(personal);
 	}
 
-	/** The default whitelist file for personal realm dimensions, or for all other dimensions when personal is false. */
 	static Path defaultWhitelistFile(boolean personal) {
 		return FabricLoader.getInstance().getConfigDir()
 			.resolve(DEFAULT_DIRECTORY)
 			.resolve(personal ? PERSONAL_DEFAULT_FILE_NAME : DEFAULT_FILE_NAME);
 	}
 
-	/**
-	 * The whitelist file in the template dimension a realm dimension was created from. Null if the dimension is not a
-	 * realm dimension or has no template folder.
-	 */
 	static Path templateWhitelistFileFor(World world) {
 		int dimensionId = world.dimension.id;
 		if (!ChunkWhitelistRealms.isInstalled() || !ChunkWhitelistRealms.isRealmDimension(dimensionId)) {
@@ -72,7 +59,6 @@ final class ChunkWhitelistIO {
 			.orElse(null);
 	}
 
-	/** The default whitelist for a world's dimension, or null when no default file exists. */
 	static ChunkWhitelistData readDefaultWhitelist(World world) throws IOException {
 		Path defaultFile = defaultWhitelistFileFor(world.dimension.id);
 		return Files.isRegularFile(defaultFile) ? readWhitelist(defaultFile) : null;
@@ -125,10 +111,6 @@ final class ChunkWhitelistIO {
 		}
 	}
 
-	/**
-	 * Reads the pre-bitmap format (per-dimension CSV plus the shared dimensions.dat) so existing worlds keep their
-	 * data. Returns null when the world has no legacy data. The legacy files are left in place.
-	 */
 	static ChunkWhitelistData readLegacyWhitelist(World world) throws IOException {
 		Path directory = world.getLevelStorage().getDataFile("chunkwhitelist/legacy").toPath().getParent();
 		String dimensionKey = Integer.toString(world.dimension.id);
