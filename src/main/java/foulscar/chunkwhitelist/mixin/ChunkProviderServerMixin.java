@@ -26,6 +26,13 @@ public abstract class ChunkProviderServerMixin {
 	@Shadow @Final private Map<ChunkPos, Chunk> chunkMap;
 	@Shadow @Final private List<Chunk> chunkList;
 
+	@Inject(method = "saveChunkToFile", at = @At("HEAD"), cancellable = true)
+	private void chunkwhitelist$skipFakeChunkSave(Chunk chunk, CallbackInfo callback) {
+		if (chunk instanceof WhitelistEmptyChunk) {
+			callback.cancel();
+		}
+	}
+
 	@Inject(method = "prepareChunk", at = @At("HEAD"), cancellable = true)
 	private void chunkwhitelist$provideEmptyUnlistedChunk(ChunkPosc chunkPos, boolean generate,
 		CallbackInfoReturnable<Chunk> callback) {

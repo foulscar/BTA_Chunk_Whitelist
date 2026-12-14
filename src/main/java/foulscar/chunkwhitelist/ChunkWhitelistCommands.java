@@ -37,7 +37,9 @@ import java.util.List;
 import java.util.TreeSet;
 
 public final class ChunkWhitelistCommands {
-	private static final int MAX_RADIUS = 36;
+	// A radius-35 circle has 3909 chunks with the quarter-chunk bias below;
+	// radius 36 would exceed the 4096-chunk command limit.
+	private static final int MAX_RADIUS = 35;
 	private static final SimpleCommandExceptionType ERROR_NEEDS_PLAYER = new SimpleCommandExceptionType(
 		new LiteralMessage("This command needs a player in game."));
 
@@ -190,14 +192,19 @@ public final class ChunkWhitelistCommands {
 	}
 
 	private static ArgumentBuilderLiteral<CommandSource> createDefaultsCommand() {
-		return ArgumentBuilderLiteral.<CommandSource>literal("defaults")
+		ArgumentBuilderLiteral<CommandSource> defaults = ArgumentBuilderLiteral.<CommandSource>literal("defaults")
 			.executes(context -> {
 				showDefaultStatus(context, false);
-				showDefaultStatus(context, true);
+				if (ChunkWhitelistRealms.isInstalled()) {
+					showDefaultStatus(context, true);
+				}
 				return 1;
 			})
-			.then(createDefaultOptionCommand("base", false))
-			.then(createDefaultOptionCommand("personal", true));
+			.then(createDefaultOptionCommand("base", false));
+		if (ChunkWhitelistRealms.isInstalled()) {
+			defaults = defaults.then(createDefaultOptionCommand("personal", true));
+		}
+		return defaults;
 	}
 
 	private static ArgumentBuilderLiteral<CommandSource> createDefaultOptionCommand(String name, boolean personal) {
@@ -219,7 +226,9 @@ public final class ChunkWhitelistCommands {
 	}
 
 	private static int showUsage(CommandContext<CommandSource> context) {
-		String dimension = ChunkWhitelistRealms.isInstalled() ? "<realm:dimension>" : "<dimensionId>";
+		String dimension = ChunkWhitelistRealms.isInstalled()
+			? "<dimensionId|realm:dimension>" : "<dimensionId>";
+		String defaults = ChunkWhitelistRealms.isInstalled() ? "base|personal" : "base";
 		context.getSource().sendMessage("Usage: /chunk this [info]");
 		context.getSource().sendMessage("       /chunk this whitelist add|remove|info|enable|disable");
 		context.getSource().sendMessage("       /chunk this whitelist settings");
@@ -238,9 +247,9 @@ public final class ChunkWhitelistCommands {
 		context.getSource().sendMessage("       /chunk whitelist " + dimension + " settings fillerBiome <biome>|fillerBiome reset");
 		context.getSource().sendMessage("       /chunk whitelist " + dimension + " settings renderDistance <"
 			+ ChunkWhitelistStorage.MIN_RENDER_DISTANCE + "-" + ChunkWhitelistStorage.MAX_RENDER_DISTANCE + ">");
-		context.getSource().sendMessage("Usage: /chunk whitelist defaults base|personal");
-		context.getSource().sendMessage("       /chunk whitelist defaults base|personal save <dimension>");
-		context.getSource().sendMessage("       /chunk whitelist defaults base|personal clear");
+		context.getSource().sendMessage("Usage: /chunk whitelist defaults " + defaults);
+		context.getSource().sendMessage("       /chunk whitelist defaults " + defaults + " save <dimension>");
+		context.getSource().sendMessage("       /chunk whitelist defaults " + defaults + " clear");
 		context.getSource().sendMessage("Chunk coordinates take ~ for your chunk, or a chunk offset such as ~2 or ~-3.");
 		if (context.getSource() instanceof ServerCommandSource source && source.player != null) {
 			context.getSource().sendMessage("Your chunk: "
@@ -625,7 +634,9 @@ public final class ChunkWhitelistCommands {
 				+ " chunks per command).");
 			return 0;
 		}
-		long radiusSquared = (long) radius * radius;
+		// Bias the boundary outward by a quarter chunk so the cardinal points
+		// are slightly wider and the sides are less pointy.
+		long radiusSquared = (long) radius * radius + radius / 2;
 		List<ChunkPos> chunks = new ArrayList<>();
 		for (int offsetX = -radius; offsetX <= radius; offsetX++) {
 			for (int offsetZ = -radius; offsetZ <= radius; offsetZ++) {
@@ -740,9 +751,6 @@ public final class ChunkWhitelistCommands {
 		commandSource.sendMessage(personal
 			? "It applies to personal realm dimensions that have no whitelist file."
 			: "It applies to dimensions that have no whitelist file, except personal realm dimensions.");
-		if (personal && !ChunkWhitelistRealms.isInstalled()) {
-			commandSource.sendMessage("Realms! Core is not installed, so this file is not used.");
-		}
 		commandSource.sendMessage("Use /chunk whitelist defaults " + (personal ? "personal" : "base")
 			+ " save <dimension> to copy a loaded whitelist here.");
 		return 1;

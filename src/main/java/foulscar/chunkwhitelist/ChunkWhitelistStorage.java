@@ -32,7 +32,6 @@ public final class ChunkWhitelistStorage {
 	public static final int MAX_RENDER_DISTANCE = ChunkWhitelistData.MAX_RENDER_DISTANCE;
 	public static final int DEFAULT_RENDER_DISTANCE = ChunkWhitelistData.DEFAULT_RENDER_DISTANCE;
 	private static final int SPAWN_CHUNK_RADIUS = 15;
-	private static final int PLAYER_REAL_CHUNK_RADIUS = 1;
 	private static final long SPAWN_CHUNK = ChunkWhitelistData.packChunkPosition(0, 0);
 	private static final Map<World, ChunkWhitelistData> WHITELIST_BY_WORLD =
 		Collections.synchronizedMap(new WeakHashMap<>());
@@ -85,32 +84,12 @@ public final class ChunkWhitelistStorage {
 			&& Math.abs(chunkZ - spawnChunkZ) <= SPAWN_CHUNK_RADIUS;
 	}
 
-	public static boolean isPlayerNearChunk(World world, int chunkX, int chunkZ) {
-		return isPlayerNearChunk(world, chunkX, chunkZ, null);
-	}
-
-	public static boolean isPlayerNearChunk(World world, int chunkX, int chunkZ, Player ignoredPlayer) {
-		for (Player player : world.players) {
-			if (player == ignoredPlayer) {
-				continue;
-			}
-			int playerChunkX = (int) Math.floor(player.x / 16.0);
-			int playerChunkZ = (int) Math.floor(player.z / 16.0);
-			if (Math.abs(chunkX - playerChunkX) <= PLAYER_REAL_CHUNK_RADIUS
-				&& Math.abs(chunkZ - playerChunkZ) <= PLAYER_REAL_CHUNK_RADIUS) {
-				return true;
-			}
-		}
-		return false;
-	}
-
 	public static boolean isRealChunkRequired(World world, ChunkPosc chunkPos) {
 		return isRealChunkRequired(world, chunkPos, null);
 	}
 
 	public static boolean isRealChunkRequired(World world, ChunkPosc chunkPos, Player ignoredPlayer) {
-		return isSpawnChunk(world, chunkPos)
-			|| isPlayerNearChunk(world, chunkPos.x(), chunkPos.z(), ignoredPlayer);
+		return isChunkWhitelisted(world, chunkPos);
 	}
 
 	public static boolean isChunkAllowedAt(World world, double x, double z) {

@@ -1,87 +1,128 @@
 # Chunk Whitelist
 
-## Overview
+> 📖 **Jump to:** [Features](#features) · [Requirements](#requirements) · [Install](#install) · [Quick start](#quick-start) · [Commands](#commands) · [Data](#data) · [Compatibility](#compatibility)
 
-Chunk Whitelist is a server-side BTA mod that restricts chunk generation, loading, interaction and visibility to a per-dimension whitelist. To players, unwhitelisted chunks appear to act as a border.
+Chunk Whitelist is a server-side Fabric mod for [Better than Adventure](https://www.betterthanadventure.net/) 8.0.1. It limits chunk generation, loading, interaction and visibility to a per-dimension whitelist. To players, unwhitelisted chunks act like a border.
 
-Spawn chunks always generate normally, so a new dimension cannot crash while its spawn is prepared. The spawn area and a 3×3 chunk area around each player stay real on the server even when those chunks are unwhitelisted. The client still receives fake data for every unwhitelisted chunk, including chunks near players.
+Spawn chunks always generate normally, so a new dimension cannot crash while its spawn is prepared. The spawn area and a 3×3 chunk area around each player stay real on the server, even when those chunks are unwhitelisted. The client still receives fake data for every unwhitelisted chunk, including chunks near players.
+
+## Features
+
+- **Per-dimension whitelists**: each dimension has its own enabled flag and chunk list.
+- **Fake chunks**: unwhitelisted chunks are sent as filler chunks. Set a filler block and an optional filler biome.
+- **Render distance**: set a separate chunk view distance for each dimension.
+- **Safe spawn**: spawn chunks generate normally, so a new dimension cannot crash while its spawn is prepared.
+- **Real player area**: the 3×3 chunks around each player stay real on the server. The client sees fake data when those chunks are unwhitelisted.
+- **Interaction control**: block placing, breaking, item use, entity movement and projectiles are rejected in unwhitelisted chunks.
+- **Creative and spectator movement**: players in these modes can move outside whitelisted chunks.
+- **Realms! Core support**: works with realm dimensions and personal realms.
+- **Defaults**: optional base and personal realm default whitelists.
+
+## Requirements
+
+- Better than Adventure **8.0.1** with the BTA Fabric loader
+- [HalpLibe](https://github.com/Turnip-Labs/halplibe) 6.2.0 for BTA 8.0.1
+- Java 17 or newer
+
+## Install
+
+Download `chunkwhitelist-<version>.jar` from the [Releases](https://github.com/foulscar/BTA_Chunk_Whitelist/releases) page. Put it in the server's `mods/` directory and start the server.
+
+The mod is server-side. Clients do not need it. A dimension with no whitelist file starts with its whitelist disabled, so adding the mod to an existing world changes nothing until an operator enables a whitelist.
+
+## Quick start
+
+Run these commands in game as an operator:
+
+```text
+/chunk whitelist this enable
+/chunk whitelist this add radius 3
+/chunk whitelist this settings fillerBlock stone
+/chunk whitelist this settings renderDistance 10
+```
+
+`/chunk whitelist this` uses your current dimension. `/chunk whitelist` shows command usage.
 
 ## Commands
 
+Commands that change a whitelist, settings, defaults, or teleport need operator permission.
+
+### Inspect
+
+| Command | Description |
+| --- | --- |
+| `/chunk this` | Show your current chunk, dimension, whitelist state and fake chunk settings. |
+| `/chunk whitelist <dimension> info` | Show the whitelist state and settings for a dimension. |
+| `/chunk whitelist <dimension> list` | List the whitelisted chunks you are subscribed to. |
+| `/chunk whitelist defaults` | Show the base and personal realm default files. |
+
+### Edit chunks
+
+| Command | Description |
+| --- | --- |
+| `/chunk whitelist <dimension> add single <x> <z>` | Add one chunk. |
+| `/chunk whitelist <dimension> add rect <x1> <z1> <x2> <z2>` | Add an inclusive rectangle of chunks. |
+| `/chunk whitelist <dimension> add radius <number>` | Add a circle around your current chunk. |
+| `/chunk whitelist <dimension> add radius <x> <z> <number>` | Add a circle around a chunk. |
+| `/chunk whitelist <dimension> remove single <x> <z>` | Remove one chunk. |
+| `/chunk whitelist <dimension> remove rect <x1> <z1> <x2> <z2>` | Remove an inclusive rectangle of chunks. |
+| `/chunk whitelist <dimension> remove radius <number>` | Remove a circle around your current chunk. |
+| `/chunk whitelist <dimension> remove radius <x> <z> <number>` | Remove a circle around a chunk. |
+| `/chunk whitelist <dimension> enable` | Enable the whitelist for the dimension. |
+| `/chunk whitelist <dimension> disable` | Disable the whitelist for the dimension. |
+
+`<dimension>` is a dimension ID, or a `realm:dimension` name when Realms! Core is installed. Use `this` in place of `<dimension>` for your current dimension.
+
+### Settings
+
+| Command | Description |
+| --- | --- |
+| `/chunk whitelist <dimension> settings` | Show the fake chunk settings. |
+| `/chunk whitelist <dimension> settings fillerBlock <block>` | Fill fake chunks with a block. The default is air. |
+| `/chunk whitelist <dimension> settings fillerBiome <biome>` | Set the fake chunk biome. |
+| `/chunk whitelist <dimension> settings fillerBiome reset` | Use the default biome for fake chunks. |
+| `/chunk whitelist <dimension> settings renderDistance <3-32>` | Set the chunk render distance. The default is 10. |
+
+### Teleport
 
 | Command | Description |
 | --- | --- |
 | `/chunk tp <chunkX> <chunkZ>` | Teleport to a chunk. The chunk does not need to be whitelisted. |
-| `/chunk this` | Same as `/chunk this info`. |
-| `/chunk this info` | Show your current chunk, dimension, whitelist state and fake chunk settings. |
-| `/chunk this whitelist` | Report the whitelist setting for your current dimension. |
-| `/chunk this whitelist add` | Add your current chunk to the whitelist of your current dimension. Operator only. |
-| `/chunk this whitelist remove` | Remove your current chunk from the whitelist of your current dimension. Operator only. |
-| `/chunk this whitelist info` | Report the whitelist setting for your current dimension. |
-| `/chunk this whitelist enable` | Enable the whitelist for your current dimension. Operator only. |
-| `/chunk this whitelist disable` | Disable the whitelist for your current dimension. Operator only. |
-| `/chunk this whitelist settings` | List the fake chunk settings for your current dimension. |
-| `/chunk this whitelist settings fillerBlock <block>` | Fill fake chunks with a block in your current dimension. Operator only. |
-| `/chunk this whitelist settings fillerBiome <biome>` | Set the fake chunk biome for your current dimension. Operator only. |
-| `/chunk this whitelist settings fillerBiome reset` | Use the default biome for fake chunks in your current dimension. Operator only. |
-| `/chunk this whitelist settings renderDistance <3-32>` | Set the chunk render distance for your current dimension. Operator only. |
-| `/chunk whitelist` | Show command usage. |
-| `/chunk whitelist this` | Report the whitelist setting for your current dimension. It accepts the same subcommands as a dimension. |
-| `/chunk whitelist this info` | Report the whitelist setting for your current dimension. |
-| `/chunk whitelist this settings` | List the fake chunk settings for your current dimension. |
-| `/chunk whitelist <dimensionId>` | Report the whitelist setting for the specified dimension. |
-| `/chunk whitelist <dimensionId> add single <x> <z>` | Add one chunk to the dimension whitelist. |
-| `/chunk whitelist <dimensionId> add rect <x1> <z1> <x2> <z2>` | Add an inclusive rectangle of chunks. |
-| `/chunk whitelist <dimensionId> add radius <number>` | Add a circular area centered on your current chunk. |
-| `/chunk whitelist <dimensionId> add radius <x> <z> <number>` | Add a circular area centered on chunk `<x> <z>`. |
-| `/chunk whitelist <dimensionId> remove single <x> <z>` | Remove one chunk from the dimension whitelist. |
-| `/chunk whitelist <dimensionId> remove rect <x1> <z1> <x2> <z2>` | Remove an inclusive rectangle of chunks. |
-| `/chunk whitelist <dimensionId> remove radius <number>` | Remove a circular area centered on your current chunk. |
-| `/chunk whitelist <dimensionId> remove radius <x> <z> <number>` | Remove a circular area centered on chunk `<x> <z>`. |
-| `/chunk whitelist <dimensionId> enable` | Enable the whitelist for the specified dimension. |
-| `/chunk whitelist <dimensionId> disable` | Disable the whitelist for the specified dimension. |
-| `/chunk whitelist <dimensionId> settings` | List the fake chunk settings for the dimension. |
-| `/chunk whitelist <dimensionId> settings fillerBlock <block>` | Fill fake chunks with a block in the dimension. |
-| `/chunk whitelist <dimensionId> settings fillerBiome <biome>` | Set the fake chunk biome for the dimension. |
-| `/chunk whitelist <dimensionId> settings fillerBiome reset` | Use the default biome for fake chunks in the dimension. |
-| `/chunk whitelist <dimensionId> settings renderDistance <3-32>` | Set the chunk render distance for the dimension. |
-| `/chunk whitelist <dimensionId> info` | Report the whitelist setting for the specified dimension. |
-| `/chunk whitelist <dimensionId> list` | List subscribed whitelisted chunks in the specified dimension. |
-| `/chunk whitelist defaults` | Show both default whitelist files. |
-| `/chunk whitelist defaults base` | Show the base default file, its chunks, fillerBlock, fillerBiome, renderDistance, and what it applies to. |
-| `/chunk whitelist defaults base info` | Same as `/chunk whitelist defaults base`. |
-| `/chunk whitelist defaults base save <dimensionId>` | Save the loaded dimension's whitelist as the base default. Operator only. |
-| `/chunk whitelist defaults base clear` | Delete the base default whitelist file. Operator only. |
-| `/chunk whitelist defaults personal` | Show the personal realm default file, its chunks, fillerBlock, fillerBiome, renderDistance, and what it applies to. |
-| `/chunk whitelist defaults personal info` | Same as `/chunk whitelist defaults personal`. |
-| `/chunk whitelist defaults personal save <dimensionId>` | Save the loaded dimension's whitelist as the personal realm default. Operator only. |
-| `/chunk whitelist defaults personal clear` | Delete the personal realm default whitelist file. Operator only. |
 
-`/chunk whitelist this` uses your current dimension. Every subcommand after a dimension works after `this` too, for example `/chunk whitelist this add single 0 0`.
-`/chunk whitelist this settings` accepts `fillerBlock <block>`, `fillerBiome <biome>`, `fillerBiome reset` and `renderDistance <3-32>`.
-The render distance includes real and fake chunks. When the whitelist is enabled, it replaces the server view distance for that dimension. The default is 10 chunks. The minimum is 3 and the maximum is 32.
+### Defaults
 
-Chunk coordinates take a chunk number, or `~` for your current chunk. The number after `~` is a chunk offset: `~2` is two chunks east and `~-3` is three chunks west. The command suggestions show your current chunk coordinates. In the `/chunk whitelist` edits, relative coordinates need you to be in the dimension you change.
+| Command | Description |
+| --- | --- |
+| `/chunk whitelist defaults base` | Show the base default file. |
+| `/chunk whitelist defaults base save <dimension>` | Save a loaded dimension as the base default. |
+| `/chunk whitelist defaults base clear` | Delete the base default file. |
+| `/chunk whitelist defaults personal` | Show the personal realm default file. |
+| `/chunk whitelist defaults personal save <dimension>` | Save a loaded dimension as the personal realm default. |
+| `/chunk whitelist defaults personal clear` | Delete the personal realm default file. |
+
+Chunk coordinates take a chunk number, or `~` for your current chunk. `~2` is two chunks east and `~-3` is three chunks west. The command suggestions show your current chunk coordinates. In `/chunk whitelist` edits, relative coordinates need you to be in the dimension you change.
+
+The render distance includes real and fake chunks. When the whitelist is enabled, it replaces the server view distance for that dimension. The minimum is 3 chunks and the maximum is 32 chunks.
+
+## How it works
+
+- **Fake chunks**: unwhitelisted chunks are sent to the client as filler chunks. One shared template serves every fake chunk with the same filler block and biome, so a fake chunk holds almost no server chunk data.
+- **Real chunks**: spawn chunks and the 3×3 chunks around each player stay real on the server. The client still receives fake data for them when they are unwhitelisted.
+- **Interactions**: block placing and breaking are reverted. Items return to the inventory. Entities and projectiles bounce back. Mobs do not pathfind outside whitelisted chunks.
+- **Lighting**: fake chunks use normal sky light and block light. They darken with the daylight cycle and stay dark in ceiling dimensions.
+- **Movement**: players in creative and spectator mode can move outside whitelisted chunks. Other players are stopped at the border.
 
 ## Data
 
-A whitelist file is created inside each dimension's folder when that dimension's whitelist is first changed, and is read again when the dimension loads. Each file holds that dimension's enabled flag, its `fillerBlock`, `fillerBiome` and `renderDistance`, and its whitelisted chunks as a compressed bitmap of 32×32-chunk regions. A dimension with no whitelist file starts with the whitelist disabled, so adding the mod to an existing world changes nothing until an operator turns a whitelist on.
+A whitelist file is created inside each dimension's folder when that dimension's whitelist is first changed. It is read again when the dimension loads. Each file holds the enabled flag, filler block, filler biome, render distance, and whitelisted chunks as a compressed bitmap of 32×32-chunk regions.
 
 - Whitelists: `chunkwhitelist.dat` in each dimension's folder.
-- Default whitelists (optional): the base default `config/chunkwhitelist/default.dat` applies to a dimension that has no whitelist file yet. With Realms! Core, the personal default `config/chunkwhitelist/personal.dat` applies instead to personal realm dimensions. A dimension created from a realm template starts from the template's `chunkwhitelist.dat` before the default. Existing dimension whitelists are never changed by a default file.
+- Base default: `config/chunkwhitelist/default.dat`. It applies to a dimension that has no whitelist file yet.
+- Personal realm default: `config/chunkwhitelist/personal.dat`. With Realms! Core, it applies to personal realm dimensions instead of the base default.
+- Realm templates: a dimension created from a realm template starts from the template's `chunkwhitelist.dat` before the default.
 
-`fillerBlock` defaults to air. Air makes fake chunks empty. A block fills every fake chunk with that block. Block names are the same names that `/setblock` accepts, such as `stone`. `fillerBiome` is optional; when it is not set, fake chunks keep the default biome. Biome names are the same names that `/biome set` accepts, such as `overworld.plains`. `renderDistance` limits how many chunks the dimension sends, including fake chunks. These settings apply to the whole whitelist, not to one chunk. They are copied with the whitelist when it is saved as a default or used as a template.
+Existing dimension whitelists are never changed by a default file. Worlds from earlier versions are migrated on first load from `data/chunkwhitelist/<dimensionId>.csv` and `data/chunkwhitelist/dimensions.dat`. The old files are left in place and are no longer read after migration.
 
-Worlds from earlier versions are migrated on first load from `data/chunkwhitelist/<dimensionId>.csv` and `data/chunkwhitelist/dimensions.dat`. The old files are left in place and are no longer read after migration.
+## Compatibility
 
-## Features
-
-- Non-whitelisted chunks are sent to the player as filler/fake chunks, and all interactions are rejected/intercepted.
-  - Block placing/breaking gets reverted (items don't delete from inventory). Items teleport back. Entities and projectiles bounce back.  Mobs don't pathfind outside of whitelisted chunks.
-- Fake chunks use normal sky light and block light, so they darken with the daylight cycle and stay dark in ceiling dimensions.
-- One shared fake-chunk template serves every fake chunk with the same filler block and biome, so a fake chunk holds almost no server chunk data.
-- Spawn chunks and the 3×3 chunks around each player have real server chunks even when unwhitelisted. The client still receives fake data for those chunks when they are unwhitelisted.
-- Each dimension's whitelist gives its fake chunks a filler block and optional filler biome.
-- Players cannot see entities in unwhitelisted chunks.
-- Players in creative and spectator mode can move outside of whitelisted chunks.
-- You can enable/disable your current dimension's whitelist and the client will receive chunk updates.
+Chunk Whitelist works with Realms! Core. It uses realm dimension names in commands and can save a personal realm default. Realms! Core is optional; without it, use numeric dimension IDs.

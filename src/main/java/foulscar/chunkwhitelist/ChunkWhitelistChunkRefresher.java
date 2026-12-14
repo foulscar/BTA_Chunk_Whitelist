@@ -65,16 +65,11 @@ public final class ChunkWhitelistChunkRefresher {
 
 	static void refreshChangedChunks(WorldServer world, List<ChunkPos> changedChunks) {
 		ChunkProviderServerAccessor provider = (ChunkProviderServerAccessor) world.getChunkProvider();
-		Set<Long> changedPositions = new HashSet<>();
-		for (ChunkPos chunk : changedChunks) {
-			changedPositions.add(getChunkWatcherKey(chunk.x, chunk.z));
-		}
-
-		for (Chunk loadedChunk : List.copyOf(provider.chunkwhitelist$getLoadedChunks())) {
-			if (!changedPositions.contains(getChunkWatcherKey(loadedChunk.pos.x, loadedChunk.pos.z))) {
+		for (ChunkPos chunkPos : changedChunks) {
+			Chunk loadedChunk = provider.chunkwhitelist$getChunkMap().get(chunkPos);
+			if (loadedChunk == null) {
 				continue;
 			}
-			ChunkPos chunkPos = new ChunkPos(loadedChunk.pos);
 			if (!ChunkWhitelistStorage.isChunkAllowed(world, chunkPos)) {
 				if (!(loadedChunk instanceof WhitelistEmptyChunk)) {
 					provider.chunkwhitelist$saveChunkToFile(loadedChunk);
@@ -195,11 +190,14 @@ public final class ChunkWhitelistChunkRefresher {
 		for (Map.Entry<PlayerServer, List<ChunkCoordinate>> entry : playerChunks.entrySet()) {
 			PlayerServer player = entry.getKey();
 			List<ChunkCoordinate> chunks = entry.getValue();
-			int playerChunkX = (int) player.x >> 4;
-			int playerChunkZ = (int) player.z >> 4;
+			int playerChunkX = (int) Math.floor(player.x / 16.0);
+			int playerChunkZ = (int) Math.floor(player.z / 16.0);
 			chunks.sort(Comparator
-				.comparingLong((ChunkCoordinate chunk) ->
-					Math.abs((long) chunk.x - playerChunkX) + Math.abs((long) chunk.z - playerChunkZ))
+				.comparingLong((ChunkCoordinate chunk) -> {
+					long dx = (long) chunk.x - playerChunkX;
+					long dz = (long) chunk.z - playerChunkZ;
+					return dx * dx + dz * dz;
+				})
 				.thenComparingInt(chunk -> chunk.x)
 				.thenComparingInt(chunk -> chunk.z));
 

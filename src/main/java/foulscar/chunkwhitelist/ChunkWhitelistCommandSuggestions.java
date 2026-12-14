@@ -30,12 +30,12 @@ final class ChunkWhitelistCommandSuggestions {
 		CommandContext<CommandSource> context, SuggestionsBuilder builder) {
 		if (context.getSource() instanceof ServerCommandSource source) {
 			source.server.dimensionWorlds.int2ObjectEntrySet().forEach(entry -> {
-				LiteralMessage message = new LiteralMessage(entry.getValue().dimension.getTranslatedName());
-				if (!ChunkWhitelistRealms.isInstalled()) {
-					builder.suggest(entry.getIntKey(), message);
-				} else {
+				String translatedName = entry.getValue().dimension.getTranslatedName();
+				builder.suggest(entry.getIntKey(), new LiteralMessage(
+					"Dimension ID " + entry.getIntKey() + " (" + translatedName + ")"));
+				if (ChunkWhitelistRealms.isInstalled()) {
 					ChunkWhitelistRealms.dimensionName(entry.getIntKey())
-						.ifPresent(name -> builder.suggest(name, message));
+						.ifPresent(name -> builder.suggest(name, new LiteralMessage(translatedName)));
 				}
 			});
 		}

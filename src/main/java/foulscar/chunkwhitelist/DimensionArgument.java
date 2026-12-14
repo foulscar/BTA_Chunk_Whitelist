@@ -16,6 +16,13 @@ final class DimensionArgument implements ArgumentType<Integer> {
 
 	@Override
 	public Integer parse(StringReader reader) throws CommandSyntaxException {
+		if (!reader.canRead()) {
+			return NUMBER.parse(reader);
+		}
+		char first = reader.peek();
+		if (first == '-' || Character.isDigit(first)) {
+			return NUMBER.parse(reader);
+		}
 		if (!ChunkWhitelistRealms.isInstalled()) {
 			return NUMBER.parse(reader);
 		}
@@ -27,7 +34,7 @@ final class DimensionArgument implements ArgumentType<Integer> {
 		int runtimeDimensionId = ChunkWhitelistRealms.dimensionIdOf(name);
 		if (runtimeDimensionId < 0) {
 			throw new SimpleCommandExceptionType(new LiteralMessage("Unknown or unloaded dimension " + name
-				+ ". Use a realm:dimension name, such as DEFAULT:overworld.")).create();
+				+ ". Use a dimension ID or a realm:dimension name, such as DEFAULT:overworld.")).create();
 		}
 		return runtimeDimensionId;
 	}
