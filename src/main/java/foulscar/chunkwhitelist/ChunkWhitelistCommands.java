@@ -290,7 +290,11 @@ public final class ChunkWhitelistCommands {
 		world.getChunkProvider().prepareChunk(chunkX, chunkZ);
 		int blockX = chunkX * 16 + 8;
 		int blockZ = chunkZ * 16 + 8;
-		int y = Math.max(1, world.findTopSolidNonLiquidBlock(blockX, blockZ));
+		int y = world.findTopSolidNonLiquidBlock(blockX, blockZ);
+		if (y < 1) {
+			commandSource.sendMessage("No safe floor in chunk " + chunkX + " " + chunkZ + ".");
+			return 0;
+		}
 		source.player.teleport(blockX + 0.5, y, blockZ + 0.5, source.player.yRot, source.player.xRot);
 		commandSource.sendMessage("Teleported to chunk " + chunkX + " " + chunkZ + ".");
 		return 1;

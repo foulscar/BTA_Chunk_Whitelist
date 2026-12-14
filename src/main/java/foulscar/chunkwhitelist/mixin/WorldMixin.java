@@ -67,6 +67,12 @@ public abstract class WorldMixin {
 		chunkwhitelist$preventUnlistedBlockChange(position, callback);
 	}
 
+	@Inject(method = "setBlockType", at = @At("HEAD"), cancellable = true)
+	private void chunkwhitelist$preventUnlistedBlockTypeChanges(TilePosc position, Block<?> block,
+		CallbackInfoReturnable<Boolean> callback) {
+		chunkwhitelist$preventUnlistedBlockChange(position, callback);
+	}
+
 	@Inject(method = "setBlockTypeDataEntity", at = @At("HEAD"), cancellable = true)
 	private void chunkwhitelist$preventUnlistedBlockEntityChanges(TilePosc position, Block<?> block, int metadata,
 		TileEntity tileEntity, CallbackInfoReturnable<Boolean> callback) {
